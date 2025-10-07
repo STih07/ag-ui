@@ -256,7 +256,8 @@ export class MastraAgent extends AbstractAgent {
     if (this.isLocalMastraAgent(this.agent)) {
       // Local agent - use the agent's stream method directly
       try {
-        const response = await this.agent.streamVNext(convertedMessages, {
+        const _stream = this.agent.streamLegacy ?? this.agent.stream;
+        const response = await _stream.call(this.agent, convertedMessages, {
           threadId,
           resourceId,
           runId,
@@ -270,27 +271,27 @@ export class MastraAgent extends AbstractAgent {
           for await (const chunk of response.fullStream) {
             switch (chunk.type) {
               case "text-delta": {
-                onTextPart?.(chunk.payload.text);
+                onTextPart?.(chunk.textDelta);
                 break;
               }
               case "tool-call": {
                 onToolCallPart?.({
-                  toolCallId: chunk.payload.toolCallId,
-                  toolName: chunk.payload.toolName,
-                  args: chunk.payload.args,
+                  toolCallId: chunk.toolCallId,
+                  toolName: chunk.toolName,
+                  args: chunk.args,
                 });
                 break;
               }
               case "tool-result": {
                 onToolResultPart?.({
-                  toolCallId: chunk.payload.toolCallId,
-                  result: chunk.payload.result,
+                  toolCallId: chunk.toolCallId,
+                  result: chunk.result,
                 });
                 break;
               }
 
               case "error": {
-                onError?.(new Error(chunk.payload.error as string));
+                onError?.(new Error(chunk.error as string));
                 break;
               }
 
@@ -311,6 +312,9 @@ export class MastraAgent extends AbstractAgent {
     } else {
       // Remote agent - use the remote agent's stream method
       try {
+        if (typeof this.agent.streamVNext !== "function") {
+          throw new Error("Remote agent does not support streamVNext");
+        }
         const response = await this.agent.streamVNext({
           threadId,
           resourceId,
@@ -322,7 +326,7 @@ export class MastraAgent extends AbstractAgent {
         // Remote agents should have a processDataStream method
         if (response && typeof response.processDataStream === "function") {
           await response.processDataStream({
-            onChunk: async (chunk) => {
+            onChunk: async (chunk: any) => {
               switch (chunk.type) {
                 case "text-delta": {
                   onTextPart?.(chunk.payload.text);
